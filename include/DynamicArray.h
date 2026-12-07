@@ -7,10 +7,32 @@
 #include <string>
 #include <type_traits>
 #include <cmath>
-#include <typeinfo>
+#include  <typeinfo>
 template <typename T>
 class DynamicArray {
 public:
+    class Reference {
+    public:
+        Reference(DynamicArray& array, size_t index) : array_(array), index_(index) {}
+
+        Reference& operator=(const T& value) {
+            array_.set(index_, value);
+            return *this;
+        }
+
+        Reference& operator=(const Reference& other) {
+            return *this = static_cast<T&>(other);
+        }
+
+        operator T&() const {
+            return array_.data_[index_];
+        }
+
+    private:
+        DynamicArray& array_;
+        size_t index_;
+    };
+
     explicit DynamicArray(size_t size) {
         this->size_ = size;
         this->data_ = newArray(size);
@@ -23,13 +45,8 @@ public:
     DynamicArray(const DynamicArray& other) {
         this->size_ = other.size_;
         this->data_ = newArray(other.size_);
-        try {
-            for (size_t index = 0; index < other.size_; index++) {
-                this->data_[index] = other.data_[index];
-            }
-        } catch (...) {
-            delete[] data_;
-            throw;
+        for (size_t index = 0; index < other.size_; index++) {
+            this->data_[index] = other.data_[index];
         }
     }
 
@@ -60,19 +77,84 @@ public:
         return data_[index];
     }
 
+    Reference operator[](size_t index) {
+        if (index >= size_) {
+            throw std::out_of_range("индекс " + std::to_string(index) + " вне границ массива");
+        }
+        return Reference(*this, index);
+    }
+
+    const T& operator[](size_t index) const {
+        if (index >= size_) {
+            throw std::out_of_range("индекс " + std::to_string(index) + " вне границ массива");
+        }
+        return data_[index];
+    }
+
+    bool operator==(const DynamicArray& other) const {
+        if (size_ != other.size_) {
+            return false;
+        }
+        for (size_t index = 0; index < size_; index++) {
+            if (data_[index] != other.data_[index]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool operator!=(const DynamicArray& other) const {
+        return !(*this == other);
+    }
+
+    DynamicArray& operator+=(const DynamicArray& other) {
+        add(other);
+        return *this;
+    }
+
+    DynamicArray& operator-=(const DynamicArray& other) {
+        sub(other);
+        return *this;
+    }
+
+    DynamicArray& operator+=(const T& value) {
+        for (size_t index = 0; index < size_; index++) {
+            data_[index] += value;
+        }
+        return *this;
+    }
+
+    DynamicArray& operator-=(const T& value) {
+        for (size_t index = 0; index < size_; index++) {
+            data_[index] -= value;
+        }
+        return *this;
+    }
+
+    T* begin() {
+        return data_;
+    }
+
+    T* end() {
+        return data_ + size_;
+    }
+
+    const T* begin() const {
+        return data_;
+    }
+
+    const T* end() const {
+        return data_ + size_;
+    }
+
     void push_back(const T& value) {
         checkValue(value);
 
         T* new_data = newArray(this->size_+1);
-        try {
-            for (size_t index = 0; index < size_; index++) {
-                new_data[index] = this->data_[index];
-            }
-            new_data[size_] = value;
-        } catch (...) {
-            delete[] new_data;
-            throw;
+        for (size_t index = 0; index < size_; index++) {
+            new_data[index] = this->data_[index];
         }
+        new_data[size_] = value;
         delete[] data_;
         data_ = new_data;
         size_++;
@@ -108,15 +190,14 @@ public:
             if (other.size_ != size_) {
                 throw std::invalid_argument("размеры массивов различаются");
             }
-            long double sum = 0;
+            double sum = 0;
 
             for (size_t index = 0; index < other.size_; index++) {
-                long double dif = static_cast<long double>(other.data_[index])
-                                - static_cast<long double>(data_[index]);
+                double dif = other.data_[index] - data_[index];
                 sum += dif * dif;
             }
 
-            return static_cast<double>(std::sqrt(sum));
+            return std::sqrt(sum);
         } else {
             throw std::bad_typeid();
         }
@@ -127,20 +208,17 @@ private:
     size_t size_;
     void checkValue(const T& value) const {
         if constexpr (std::is_integral_v<T>) {
-            bool invalid;
-            if constexpr (std::is_signed_v<T>) {
-                const auto number = static_cast<long long>(value);
-                invalid = number < -100 || number > 100;
-            } else {
-                invalid = static_cast<unsigned long long>(value) > 100;
-            }
-            if (invalid) {
+            if (value < -100 || value > 100) {
                 throw std::invalid_argument("значение " + std::to_string(value) + " вне диапазона [-100; 100]");
             }
         }
     }
 
     static T* newArray(size_t size) {
-        return new T[size]();
+        T* ptr = new (std::nothrow) T[size]();
+        if (!ptr) {
+            throw std::bad_alloc();
+        }
+        return ptr;
     }
 };
